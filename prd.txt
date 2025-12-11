@@ -1,0 +1,695 @@
+# PRD EquiPerformance — Architecture révisée (Supabase + Node.js)
+
+Merci pour la précision ! Voici la section architecture mise à jour, avec des recommandations adaptées à cette stack.
+
+---
+
+## 6. Architecture technique (révisée)
+
+### Stack technologique
+
+| Couche | Choix | Justification |
+|--------|-------|---------------|
+| **Database** | Supabase (PostgreSQL 15) | Hébergement managé, Row Level Security, realtime prêt pour v2 |
+| **Backend** | Node.js 20 LTS | Écosystème riche, performance async |
+| **Framework API** | **Fastify** ou **NestJS** | Voir comparaison ci-dessous |
+| **ORM** | **Prisma** | Type-safety, migrations, excellent DX |
+| **Validation** | Zod | Schémas runtime + inférence TypeScript |
+| **Frontend** | React 18 + TypeScript | Standard industrie |
+| **Styling** | Tailwind CSS | Rapidité, cohérence |
+| **Hosting** | Vercel (FE) + Railway/Render (API) | Ou tout sur Supabase Edge Functions |
+
+### Choix du framework backend
+
+| Critère | Fastify | NestJS |
+|---------|---------|--------|
+| Performance | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐ |
+| Courbe d'apprentissage | Facile | Modérée (patterns Angular) |
+| Structure projet | Libre | Imposée (modules/controllers/services) |
+| Écosystème plugins | Riche | Très riche |
+| Typing natif | Bon | Excellent (decorators) |
+| **Recommandation** | MVP rapide, équipe petite | Projet évolutif, équipe structurée |
+
+**Ma recommandation** : **Fastify + Prisma + Zod** pour un MVP lean et performant.
+
+---
+
+### Structure projet Node.js
+
+```
+equiperformance/
+├── apps/
+│   ├── api/                      # Backend Node.js
+│   │   ├── src/
+│   │   │   ├── index.ts          # Entry point Fastify
+│   │   │   ├── config/
+│   │   │   │   ├── env.ts        # Variables environnement
+│   │   │   │   └── database.ts   # Prisma client
+│   │   │   ├── modules/
+│   │   │   │   ├── horses/
+│   │   │   │   │   ├── horses.routes.ts
+│   │   │   │   │   ├── horses.service.ts
+│   │   │   │   │   ├── horses.schema.ts    # Zod schemas
+│   │   │   │   │   └── horses.types.ts
+│   │   │   │   ├── races/
+│   │   │   │   │   ├── races.routes.ts
+│   │   │   │   │   ├── races.service.ts
+│   │   │   │   │   └── races.schema.ts
+│   │   │   │   ├── search/
+│   │   │   │   └── admin/
+│   │   │   ├── middleware/
+│   │   │   │   ├── error-handler.ts
+│   │   │   │   ├── rate-limit.ts
+│   │   │   │   └── logger.ts
+│   │   │   ├── utils/
+│   │   │   │   ├── pagination.ts
+│   │   │   │   └── csv-parser.ts
+│   │   │   └── types/
+│   │   ├── prisma/
+│   │   │   ├── schema.prisma
+│   │   │   ├── migrations/
+│   │   │   └── seed.ts
+│   │   ├── scripts/
+│   │   │   └── import-csv.ts
+│   │   ├── tests/
+│   │   ├── package.json
+│   │   └── tsconfig.json
+│   │
+│   └── web/                      # Frontend React
+│       ├── src/
+│       │   ├── components/
+│       │   │   ├── ui/           # Composants génériques
+│       │   │   ├── horse/
+│       │   │   │   ├── HorseSearchInput.tsx
+│       │   │   │   ├── HorseCard.tsx
+│       │   │   │   ├── HorseProfile.tsx
+│       │   │   │   └── HorseResultsTable.tsx
+│       │   │   └── race/
+│       │   │       ├── RaceSearchFilters.tsx
+│       │   │       ├── RaceCard.tsx
+│       │   │       └── RacePalmares.tsx
+│       │   ├── pages/
+│       │   │   ├── HomePage.tsx
+│       │   │   ├── HorsePage.tsx
+│       │   │   └── RacePage.tsx
+│       │   ├── hooks/
+│       │   │   ├── useHorseSearch.ts
+│       │   │   ├── useHorse.ts
+│       │   │   └── useRace.ts
+│       │   ├── services/
+│       │   │   └── api.ts        # Client API (fetch/axios)
+│       │   ├── types/
+│       │   │   └── index.ts      # Types partagés
+│       │   └── lib/
+│       │       └── utils.ts
+│       ├── package.json
+│       └── tsconfig.json
+│
+├── packages/                     # Code partagé (optionnel)
+│   └── shared/
+│       └── types/                # Types API partagés FE/BE
+│
+├── package.json                  # Workspace root
+├── turbo.json                    # Si monorepo Turborepo
+└── docker-compose.yml            # Dev local
+```
+
+---
+
+### Schéma Prisma (schema.prisma)
+
+```prisma
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["fullTextSearch", "fullTextIndex"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")  // Pour Supabase pooling
+}
+
+// ============== ENUMS ==============
+
+enum Sex {
+  MALE
+  FEMALE
+  GELDING
+}
+
+enum Discipline {
+  FLAT
+  JUMP
+  TROT
+}
+
+enum RaceGrade {
+  G1
+  G2
+  G3
+  LISTED
+  HANDICAP
+  CLAIMER
+  MAIDEN
+  OTHER
+}
+
+enum Surface {
+  TURF
+  AW        // All-weather
+  DIRT
+  PSF       // Polytrack/Fibresand
+}
+
+enum GoingCode {
+  FIRM
+  GOOD_TO_FIRM
+  GOOD
+  GOOD_TO_SOFT
+  SOFT
+  HEAVY
+  STANDARD  // Pour AW
+}
+
+enum ResultStatus {
+  FINISHED
+  FELL
+  PULLED_UP
+  UNSEATED
+  DISQUALIFIED
+  NON_RUNNER
+  REFUSED
+}
+
+enum PersonRole {
+  JOCKEY
+  TRAINER
+  OWNER
+  BREEDER
+}
+
+// ============== MODELS ==============
+
+model Horse {
+  id              String    @id @default(uuid()) @db.Uuid
+  name            String    @db.VarChar(100)
+  suffix          String?   @db.VarChar(50)   // "(FR)", "(IRE)"
+  foalingDate     DateTime? @map("foaling_date") @db.Date
+  sex             Sex
+  color           String?   @db.VarChar(30)
+  discipline      Discipline
+  countryCode     String    @map("country_code") @db.Char(3)
+  isActive        Boolean   @default(true) @map("is_active")
+  
+  // Relations pedigree
+  sireId          String?   @map("sire_id") @db.Uuid
+  sire            Horse?    @relation("Sire", fields: [sireId], references: [id])
+  sireOf          Horse[]   @relation("Sire")
+  
+  damId           String?   @map("dam_id") @db.Uuid
+  dam             Horse?    @relation("Dam", fields: [damId], references: [id])
+  damOf           Horse[]   @relation("Dam")
+  
+  damSireId       String?   @map("dam_sire_id") @db.Uuid
+  damSire         Horse?    @relation("DamSire", fields: [damSireId], references: [id])
+  damSireOf       Horse[]   @relation("DamSire")
+  
+  // Relations personnes
+  currentTrainerId String?  @map("current_trainer_id") @db.Uuid
+  currentTrainer   Person?  @relation("CurrentTrainer", fields: [currentTrainerId], references: [id])
+  
+  currentOwnerId   String?  @map("current_owner_id") @db.Uuid
+  currentOwner     Person?  @relation("CurrentOwner", fields: [currentOwnerId], references: [id])
+  
+  breederId        String?  @map("breeder_id") @db.Uuid
+  breeder          Person?  @relation("Breeder", fields: [breederId], references: [id])
+  
+  results         Result[]
+  
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  
+  @@unique([name, foalingDate, countryCode])
+  @@index([name])
+  @@index([discipline])
+  @@index([currentTrainerId])
+  @@map("horses")
+}
+
+model Person {
+  id              String       @id @default(uuid()) @db.Uuid
+  externalId      String?      @unique @map("external_id") @db.VarChar(50)
+  firstName       String?      @map("first_name") @db.VarChar(50)
+  lastName        String       @map("last_name") @db.VarChar(100)
+  countryCode     String?      @map("country_code") @db.Char(3)
+  roles           PersonRole[]
+  isActive        Boolean      @default(true) @map("is_active")
+  
+  // Relations inverses
+  trainedHorses   Horse[]      @relation("CurrentTrainer")
+  ownedHorses     Horse[]      @relation("CurrentOwner")
+  bredHorses      Horse[]      @relation("Breeder")
+  
+  resultsAsJockey  Result[]    @relation("Jockey")
+  resultsAsTrainer Result[]    @relation("Trainer")
+  resultsAsOwner   Result[]    @relation("Owner")
+  
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+  
+  @@index([lastName])
+  @@map("persons")
+}
+
+model Racecourse {
+  id              String    @id @default(uuid()) @db.Uuid
+  name            String    @db.VarChar(100)
+  countryCode     String    @map("country_code") @db.Char(3)
+  city            String?   @db.VarChar(100)
+  surfaceTypes    Surface[]
+  
+  meetings        Meeting[]
+  raceDefinitions RaceDefinition[]
+  
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  
+  @@unique([name, countryCode])
+  @@map("racecourses")
+}
+
+model Meeting {
+  id              String       @id @default(uuid()) @db.Uuid
+  racecourseId    String       @map("racecourse_id") @db.Uuid
+  racecourse      Racecourse   @relation(fields: [racecourseId], references: [id])
+  date            DateTime     @db.Date
+  name            String?      @db.VarChar(200)
+  sourceProvider  String?      @map("source_provider") @db.VarChar(50)
+  
+  raceInstances   RaceInstance[]
+  
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+  
+  @@unique([racecourseId, date])
+  @@index([date])
+  @@map("meetings")
+}
+
+model RaceDefinition {
+  id                  String       @id @default(uuid()) @db.Uuid
+  officialName        String       @map("official_name") @db.VarChar(200)
+  grade               RaceGrade
+  discipline          Discipline
+  standardDistanceM   Int?         @map("standard_distance_m")
+  surface             Surface?
+  ageMin              Int?         @map("age_min")
+  ageMax              Int?         @map("age_max")
+  sexRestriction      String?      @map("sex_restriction") @db.VarChar(30)
+  countryCode         String       @map("country_code") @db.Char(3)
+  isPattern           Boolean      @default(false) @map("is_pattern")
+  
+  primaryRacecourseId String?      @map("primary_racecourse_id") @db.Uuid
+  primaryRacecourse   Racecourse?  @relation(fields: [primaryRacecourseId], references: [id])
+  
+  instances           RaceInstance[]
+  
+  createdAt           DateTime     @default(now()) @map("created_at")
+  updatedAt           DateTime     @updatedAt @map("updated_at")
+  
+  @@index([grade, countryCode])
+  @@index([officialName])
+  @@map("race_definitions")
+}
+
+model RaceInstance {
+  id                  String          @id @default(uuid()) @db.Uuid
+  raceDefinitionId    String?         @map("race_definition_id") @db.Uuid
+  raceDefinition      RaceDefinition? @relation(fields: [raceDefinitionId], references: [id])
+  meetingId           String          @map("meeting_id") @db.Uuid
+  meeting             Meeting         @relation(fields: [meetingId], references: [id])
+  
+  raceNumber          Int?            @map("race_number")
+  offTime             DateTime?       @map("off_time") @db.Time()
+  actualDistanceM     Int?            @map("actual_distance_m")
+  going               String?         @db.VarChar(50)
+  goingCode           GoingCode?      @map("going_code")
+  runnersCount        Int?            @map("runners_count")
+  prizeTotal          Decimal?        @map("prize_total") @db.Decimal(12, 2)
+  prizeWinner         Decimal?        @map("prize_winner") @db.Decimal(12, 2)
+  currency            String          @default("EUR") @db.Char(3)
+  
+  results             Result[]
+  
+  createdAt           DateTime        @default(now()) @map("created_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+  
+  @@index([meetingId])
+  @@index([raceDefinitionId])
+  @@map("race_instances")
+}
+
+model Result {
+  id              String        @id @default(uuid()) @db.Uuid
+  raceInstanceId  String        @map("race_instance_id") @db.Uuid
+  raceInstance    RaceInstance  @relation(fields: [raceInstanceId], references: [id])
+  horseId         String        @map("horse_id") @db.Uuid
+  horse           Horse         @relation(fields: [horseId], references: [id])
+  
+  jockeyId        String?       @map("jockey_id") @db.Uuid
+  jockey          Person?       @relation("Jockey", fields: [jockeyId], references: [id])
+  trainerId       String?       @map("trainer_id") @db.Uuid
+  trainer         Person?       @relation("Trainer", fields: [trainerId], references: [id])
+  ownerId         String?       @map("owner_id") @db.Uuid
+  owner           Person?       @relation("Owner", fields: [ownerId], references: [id])
+  
+  draw            Int?                              // Numéro de corde
+  weightKg        Decimal?      @map("weight_kg") @db.Decimal(4, 1)
+  position        Int?                              // NULL si non classé
+  beatenDistance  String?       @map("beaten_distance") @db.VarChar(20)
+  timeSeconds     Decimal?      @map("time_seconds") @db.Decimal(6, 2)
+  oddsSp          Decimal?      @map("odds_sp") @db.Decimal(6, 2)
+  status          ResultStatus  @default(FINISHED)
+  prizeWon        Decimal?      @map("prize_won") @db.Decimal(10, 2)
+  comment         String?       @db.Text
+  
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  
+  @@unique([raceInstanceId, horseId])
+  @@index([horseId])
+  @@index([position])
+  @@map("results")
+}
+```
+
+---
+
+### Exemple d'implémentation API (Fastify)
+
+**src/index.ts**
+```typescript
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
+import { horsesRoutes } from './modules/horses/horses.routes';
+import { racesRoutes } from './modules/races/races.routes';
+import { searchRoutes } from './modules/search/search.routes';
+import { errorHandler } from './middleware/error-handler';
+import { env } from './config/env';
+
+const app = Fastify({ 
+  logger: true,
+  ajv: { customOptions: { coerceTypes: 'array' } }
+});
+
+// Plugins
+await app.register(cors, { origin: env.CORS_ORIGINS });
+await app.register(rateLimit, { max: 100, timeWindow: '1 minute' });
+
+// Error handling
+app.setErrorHandler(errorHandler);
+
+// Routes
+app.register(horsesRoutes, { prefix: '/api/v1/horses' });
+app.register(racesRoutes, { prefix: '/api/v1/races' });
+app.register(searchRoutes, { prefix: '/api/v1/search' });
+
+// Health check
+app.get('/health', async () => ({ status: 'ok', timestamp: new Date().toISOString() }));
+
+// Start
+const start = async () => {
+  try {
+    await app.listen({ port: env.PORT, host: '0.0.0.0' });
+  } catch (err) {
+    app.log.error(err);
+    process.exit(1);
+  }
+};
+
+start();
+```
+
+**src/modules/horses/horses.routes.ts**
+```typescript
+import { FastifyPluginAsync } from 'fastify';
+import { HorsesService } from './horses.service';
+import { 
+  searchHorsesSchema, 
+  getHorseSchema, 
+  getHorseResultsSchema 
+} from './horses.schema';
+
+export const horsesRoutes: FastifyPluginAsync = async (app) => {
+  const service = new HorsesService();
+
+  // GET /api/v1/horses?q=&discipline=&page=&limit=
+  app.get('/', {
+    schema: searchHorsesSchema,
+    handler: async (request, reply) => {
+      const { q, discipline, page = 1, limit = 20 } = request.query as any;
+      const result = await service.search({ q, discipline, page, limit });
+      return result;
+    }
+  });
+
+  // GET /api/v1/horses/:id
+  app.get('/:id', {
+    schema: getHorseSchema,
+    handler: async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const horse = await service.getById(id);
+      if (!horse) {
+        return reply.status(404).send({ error: 'Horse not found' });
+      }
+      return horse;
+    }
+  });
+
+  // GET /api/v1/horses/:id/results
+  app.get('/:id/results', {
+    schema: getHorseResultsSchema,
+    handler: async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const { year, goingCode, grade, page = 1, limit = 20 } = request.query as any;
+      const results = await service.getResults(id, { year, goingCode, grade, page, limit });
+      return results;
+    }
+  });
+
+  // GET /api/v1/horses/:id/results/export
+  app.get('/:id/results/export', {
+    handler: async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const csv = await service.exportResultsCsv(id);
+      return reply
+        .header('Content-Type', 'text/csv')
+        .header('Content-Disposition', `attachment; filename="horse-${id}-results.csv"`)
+        .send(csv);
+    }
+  });
+};
+```
+
+**src/modules/horses/horses.service.ts**
+```typescript
+import { prisma } from '../../config/database';
+import { Discipline, GoingCode, RaceGrade } from '@prisma/client';
+import { stringify } from 'csv-stringify/sync';
+
+interface SearchParams {
+  q?: string;
+  discipline?: Discipline;
+  page: number;
+  limit: number;
+}
+
+interface ResultsFilterParams {
+  year?: number;
+  goingCode?: GoingCode;
+  grade?: RaceGrade;
+  page: number;
+  limit: number;
+}
+
+export class HorsesService {
+  
+  async search({ q, discipline, page, limit }: SearchParams) {
+    const skip = (page - 1) * limit;
+    
+    const where = {
+      ...(q && { 
+        name: { 
+          contains: q, 
+          mode: 'insensitive' as const 
+        } 
+      }),
+      ...(discipline && { discipline }),
+    };
+
+    const [horses, total] = await Promise.all([
+      prisma.horse.findMany({
+        where,
+        select: {
+          id: true,
+          name: true,
+          suffix: true,
+          foalingDate: true,
+          sex: true,
+          discipline: true,
+          countryCode: true,
+          currentTrainer: {
+            select: { firstName: true, lastName: true }
+          },
+        },
+        orderBy: { name: 'asc' },
+        skip,
+        take: limit,
+      }),
+      prisma.horse.count({ where }),
+    ]);
+
+    return {
+      data: horses,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  async getById(id: string) {
+    return prisma.horse.findUnique({
+      where: { id },
+      include: {
+        sire: { select: { id: true, name: true, suffix: true } },
+        dam: { select: { id: true, name: true, suffix: true } },
+        damSire: { select: { id: true, name: true, suffix: true } },
+        currentTrainer: { select: { id: true, firstName: true, lastName: true } },
+        currentOwner: { select: { id: true, firstName: true, lastName: true } },
+        breeder: { select: { id: true, firstName: true, lastName: true } },
+        results: {
+          take: 5,
+          orderBy: { raceInstance: { meeting: { date: 'desc' } } },
+          include: {
+            raceInstance: {
+              include: {
+                meeting: { include: { racecourse: true } },
+                raceDefinition: true,
+              }
+            },
+            jockey: { select: { firstName: true, lastName: true } },
+          }
+        }
+      }
+    });
+  }
+
+  async getResults(horseId: string, filters: ResultsFilterParams) {
+    const { year, goingCode, grade, page, limit } = filters;
+    const skip = (page - 1) * limit;
+
+    const where = {
+      horseId,
+      ...(goingCode && { raceInstance: { goingCode } }),
+      ...(grade && { raceInstance: { raceDefinition: { grade } } }),
+      ...(year && { 
+        raceInstance: { 
+          meeting: { 
+            date: {
+              gte: new Date(`${year}-01-01`),
+              lte: new Date(`${year}-12-31`),
+            }
+          } 
+        } 
+      }),
+    };
+
+    const [results, total] = await Promise.all([
+      prisma.result.findMany({
+        where,
+        include: {
+          raceInstance: {
+            include: {
+              meeting: { include: { racecourse: true } },
+              raceDefinition: true,
+            }
+          },
+          jockey: { select: { firstName: true, lastName: true } },
+        },
+        orderBy: { raceInstance: { meeting: { date: 'desc' } } },
+        skip,
+        take: limit,
+      }),
+      prisma.result.count({ where }),
+    ]);
+
+    return {
+      data: results,
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
+  async exportResultsCsv(horseId: string): Promise<string> {
+    const results = await prisma.result.findMany({
+      where: { horseId },
+      include: {
+        raceInstance: {
+          include: {
+            meeting: { include: { racecourse: true } },
+            raceDefinition: true,
+          }
+        },
+        jockey: true,
+      },
+      orderBy: { raceInstance: { meeting: { date: 'desc' } } },
+    });
+
+    const rows = results.map(r => ({
+      date: r.raceInstance.meeting.date.toISOString().split('T')[0],
+      racecourse: r.raceInstance.meeting.racecourse.name,
+      race: r.raceInstance.raceDefinition?.officialName || '-',
+      grade: r.raceInstance.raceDefinition?.grade || '-',
+      distance: r.raceInstance.actualDistanceM,
+      going: r.raceInstance.going,
+      position: r.position || r.status,
+      runners: r.raceInstance.runnersCount,
+      jockey: r.jockey ? `${r.jockey.firstName} ${r.jockey.lastName}` : '-',
+      odds: r.oddsSp?.toString() || '-',
+      prize: r.prizeWon?.toString() || '-',
+    }));
+
+    return stringify(rows, { header: true });
+  }
+}
+```
+
+---
+
+### Alternative : Supabase Edge Functions
+
+Si vous voulez tout héberger sur Supabase (sans serveur séparé) :
+
+```
+supabase/
+├── functions/
+│   ├── horses-search/
+│   │   └── index.ts
+│   ├── horses-get/
+│   │   └── index.ts
+│   ├── races-search/
+│   │   └── index.ts
+│   └── _shared/
+│       ├── database.ts
+│       └── cors.ts
+├── migrations/
+└── seed.sql
+```
+
+**Avantages** : Tout intégré, pas de serveur à gérer, auto-scaling.
+**Inconvénients** : Cold starts, moins de contrôle, debugging plus difficile.
+

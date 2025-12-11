@@ -1,0 +1,220 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Sex {
+  MALE
+  FEMALE
+  GELDING
+
+  @@map("sex")
+}
+
+enum Discipline {
+  FLAT
+  JUMP
+  TROT
+
+  @@map("discipline")
+}
+
+enum RaceGrade {
+  G1
+  G2
+  G3
+  LISTED
+  HANDICAP
+  CLAIMER
+  MAIDEN
+  OTHER
+
+  @@map("race_grade")
+}
+
+enum Surface {
+  TURF
+  AW
+  DIRT
+  PSF
+
+  @@map("surface")
+}
+
+enum GoingCode {
+  FIRM
+  GOOD_TO_FIRM
+  GOOD
+  GOOD_TO_SOFT
+  SOFT
+  HEAVY
+  STANDARD
+
+  @@map("going_code")
+}
+
+enum ResultStatus {
+  FINISHED
+  FELL
+  PULLED_UP
+  UNSEATED
+  DISQUALIFIED
+  NON_RUNNER
+
+  @@map("result_status")
+}
+
+enum PersonRole {
+  JOCKEY
+  TRAINER
+  OWNER
+  BREEDER
+
+  @@map("person_role")
+}
+
+model Person {
+  id        String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String     @db.VarChar(255)
+  role      PersonRole
+  country   String?    @default("FR") @db.VarChar(3)
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime   @default(now()) @map("updated_at") @db.Timestamptz
+
+  // Relations
+  trainedHorses Horse[]  @relation("TrainerHorses")
+  ownedHorses   Horse[]  @relation("OwnerHorses")
+  bredHorses    Horse[]  @relation("BreederHorses")
+  jockeyResults Result[]
+
+  @@map("persons")
+}
+
+model Horse {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String   @db.VarChar(255)
+  sex       Sex
+  birthYear Int      @map("birth_year")
+  color     String?  @db.VarChar(50)
+  country   String?  @default("FR") @db.VarChar(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  // Pedigree relations
+  sireId    String? @map("sire_id") @db.Uuid
+  sire      Horse?  @relation("Sire", fields: [sireId], references: [id])
+  sireOf    Horse[] @relation("Sire")
+
+  damId     String? @map("dam_id") @db.Uuid
+  dam       Horse?  @relation("Dam", fields: [damId], references: [id])
+  damOf     Horse[] @relation("Dam")
+
+  damSireId String? @map("dam_sire_id") @db.Uuid
+  damSire   Horse?  @relation("DamSire", fields: [damSireId], references: [id])
+  damSireOf Horse[] @relation("DamSire")
+
+  // Connection relations
+  trainerId String? @map("trainer_id") @db.Uuid
+  trainer   Person? @relation("TrainerHorses", fields: [trainerId], references: [id])
+
+  ownerId   String? @map("owner_id") @db.Uuid
+  owner     Person? @relation("OwnerHorses", fields: [ownerId], references: [id])
+
+  breederId String? @map("breeder_id") @db.Uuid
+  breeder   Person? @relation("BreederHorses", fields: [breederId], references: [id])
+
+  // Results
+  results   Result[]
+
+  @@map("horses")
+}
+
+model Racecourse {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String   @db.VarChar(255)
+  country   String?  @default("FR") @db.VarChar(3)
+  city      String?  @db.VarChar(100)
+  surface   Surface? @default(TURF)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  meetings  Meeting[]
+
+  @@map("racecourses")
+}
+
+model Meeting {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  date         DateTime   @db.Date
+  racecourseId String     @map("racecourse_id") @db.Uuid
+  racecourse   Racecourse @relation(fields: [racecourseId], references: [id])
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime   @default(now()) @map("updated_at") @db.Timestamptz
+
+  raceInstances RaceInstance[]
+
+  @@map("meetings")
+}
+
+model RaceDefinition {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name       String      @db.VarChar(255)
+  grade      RaceGrade
+  discipline Discipline? @default(FLAT)
+  country    String?     @default("FR") @db.VarChar(3)
+  distance   Int?
+  surface    Surface?
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+
+  instances  RaceInstance[]
+
+  @@map("race_definitions")
+}
+
+model RaceInstance {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  raceDefinitionId String         @map("race_definition_id") @db.Uuid
+  raceDefinition   RaceDefinition @relation(fields: [raceDefinitionId], references: [id])
+  meetingId        String         @map("meeting_id") @db.Uuid
+  meeting          Meeting        @relation(fields: [meetingId], references: [id])
+  date             DateTime       @db.Date
+  distance         Int
+  surface          Surface
+  going            GoingCode
+  prize            Int?
+  runnersCount     Int?           @map("runners_count")
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime       @default(now()) @map("updated_at") @db.Timestamptz
+
+  results          Result[]
+
+  @@map("race_instances")
+}
+
+model Result {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  horseId         String       @map("horse_id") @db.Uuid
+  horse           Horse        @relation(fields: [horseId], references: [id])
+  raceInstanceId  String       @map("race_instance_id") @db.Uuid
+  raceInstance    RaceInstance @relation(fields: [raceInstanceId], references: [id])
+  jockeyId        String?      @map("jockey_id") @db.Uuid
+  jockey          Person?      @relation(fields: [jockeyId], references: [id])
+  position        Int?
+  status          ResultStatus @default(FINISHED)
+  weight          Decimal?     @db.Decimal(5, 2)
+  draw            Int?
+  beatenDistance  Decimal?     @map("beaten_distance") @db.Decimal(5, 2)
+  startingPrice   Decimal?     @map("starting_price") @db.Decimal(6, 2)
+  rating          Int?
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime     @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@unique([horseId, raceInstanceId])
+  @@map("results")
+}
